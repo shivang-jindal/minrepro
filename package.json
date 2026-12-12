@@ -20,5 +20,11 @@
     "ddmin",
     "bisect",
     "bug-report"
+  ],
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
   ]
 }

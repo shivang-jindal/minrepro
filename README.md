@@ -1,11 +1,28 @@
 # minrepro — the "can't reproduce" killer
 
+[![ci](https://github.com/shivang-jindal/minrepro/actions/workflows/ci.yml/badge.svg)](https://github.com/shivang-jindal/minrepro/actions/workflows/ci.yml)
+
 > **A 400-word bug report becomes a 20-line deterministic reproduction.**
 > Maintainers ask for it in their issue template. Reporters run it in one command.
 
 **Archetype:** CLI + GitHub App · **Buzz:** 🔥🔥🔥 · **Overpowered:** 💊💊💊💊💊 · **Difficulty:** Hard (this is the point)
 
 ---
+
+## Install
+
+Requires Node.js >= 20. Zero dependencies — nothing to install besides this package.
+
+```bash snipci="skip reason=install"
+npm install -g minrepro    # or: npx minrepro --help (no install)
+minrepro --help
+```
+
+## 60-second demo
+
+```bash snipci="skip reason=demo"
+node src/cli.js run --repro repro.js --input input.json
+```
 
 ## The problem
 
