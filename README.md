@@ -11,7 +11,7 @@
 
 ## Install
 
-Requires Node.js >= 20. Zero dependencies — nothing to install besides this package.
+Requires Node.js >= 22. Zero dependencies — nothing to install besides this package.
 
 ```bash snipci="skip reason=install"
 npm install -g minrepro    # or: npx minrepro --help (no install)
@@ -218,7 +218,7 @@ when to *report honest failure* with partial results.
 
 ## Build & test
 
-Zero runtime dependencies - Node >= 20 only. No `npm install`, no lockfile.
+Zero runtime dependencies - Node >= 22 only. No `npm install`, no lockfile.
 
 Note: the suite performs ~140 **real** child-process probes (that is the
 product's own execution model, not test overhead), so on hosts with aggressive

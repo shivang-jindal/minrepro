@@ -76,6 +76,15 @@ test('exec round-trips stdin input', async () => {
   assert.equal(res.stdout, 'ping-pong');
 });
 
+test('exec closes stdin when no input is given (child sees EOF, not a hang)', async () => {
+  // Reading stdin to EOF resolves only if the parent closes the pipe.
+  const waiter = 'process.stdin.resume(); process.stdin.on("end", () => process.stdout.write("eof"));';
+  const res = await exec(process.execPath, ['-e', waiter], { timeoutMs: 5000 });
+  assert.equal(res.timedOut, false, 'child must not be killed by the timeout');
+  assert.equal(res.code, 0);
+  assert.equal(res.stdout, 'eof');
+});
+
 test('scratchDir creates under the OS temp dir and cleans up', () => {
   const scratch = scratchDir('minrepro-scratch-test-');
   assert.ok(existsSync(scratch.dir));
