@@ -85,15 +85,28 @@ export function exec(file, args, opts = {}) {
       if (errBytes < MAX_OUT) { chunks.stderr.push(d); errBytes += d.length; }
     });
     const timer = setTimeout(() => { timedOut = true; killTree(child); }, timeoutMs);
-    child.on('error', (err) => {
+    // Windows does not always release the stdio pipe handles when a killed
+    // child is reaped; destroying them explicitly is what lets the parent
+    // process exit instead of hanging after the tests have finished.
+    const teardown = () => {
       clearTimeout(timer);
+      for (const s of [child.stdin, child.stdout, child.stderr]) {
+        try { s.destroy(); } catch { /* already gone */ }
+      }
+    };
+    child.on('error', (err) => {
+      teardown();
       resolve({ code: null, signal: null, stdout: bufText(chunks.stdout), stderr: bufText(chunks.stderr) + String(err && err.message), timedOut, durationMs: Date.now() - started });
     });
     child.on('close', (code, signal) => {
-      clearTimeout(timer);
+      teardown();
       resolve({ code, signal, stdout: bufText(chunks.stdout), stderr: bufText(chunks.stderr), timedOut, durationMs: Date.now() - started });
     });
-    if (input !== undefined) child.stdin.end(input);
+    // Always close stdin: a pipe left open keeps the parent's event loop
+    // alive after the child is gone (visible as a hanging test run on
+    // Windows, where the handle is not released by the kill).
+    child.stdin.on('error', () => { /* EPIPE when the child died early */ });
+    child.stdin.end(input ?? '');
   });
 }
 
