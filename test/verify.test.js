@@ -69,6 +69,58 @@ test('verify maps a fully reproduced artifact to exit 0 with one real run per -n
   assert.equal(spawned, 5);
 });
 
+test('verify rejects a fractional --runs (usage error, no probes)', async (t) => {
+  const dir = artifactDir(t);
+  let spawned = 0;
+  const err = [];
+  const origErr = process.stderr.write;
+  process.stderr.write = (chunk) => { err.push(String(chunk)); return true; };
+  let code;
+  try {
+    code = await main(['verify', dir, '--runs', '2.5'], {
+      stdout: () => {},
+      exec: async () => {
+        spawned += 1;
+        return { code: 1, signal: null, stdout: '', stderr: 'Error: boom\n', timedOut: false };
+      },
+    });
+  } finally {
+    process.stderr.write = origErr;
+  }
+  assert.equal(code, 2, '2.5 runs is a usage error, not "3 runs"');
+  assert.match(err.join(''), /--runs must be a positive integer/);
+  assert.equal(spawned, 0, 'invalid runs must not execute any probes');
+});
+
+test('verify on a malformed repro.json is a clean usage error, not an uncaught throw', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'minrepro-verify-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  writeFileSync(join(dir, 'repro.json'), '{ not json');
+  const err = [];
+  const code = await main(['verify', dir], { stdout: () => {}, stderr: (s) => err.push(s) });
+  assert.equal(code, 2, 'invalid JSON is a usage error');
+  assert.match(err.join(''), /malformed repro\.json/);
+
+  writeFileSync(join(dir, 'repro.json'), '[]');
+  const err2 = [];
+  const code2 = await main(['verify', dir], { stdout: () => {}, stderr: (s) => err2.push(s) });
+  assert.equal(code2, 2, 'valid JSON of the wrong shape is malformed too');
+  assert.match(err2.join(''), /expected a JSON object/);
+
+  writeFileSync(join(dir, 'repro.json'), JSON.stringify({ files: { script: 5 } }));
+  const err3 = [];
+  const code3 = await main(['verify', dir], { stdout: () => {}, stderr: (s) => err3.push(s) });
+  assert.equal(code3, 2, 'wrongly typed file names are malformed, not a TypeError');
+  assert.match(err3.join(''), /files\.script and files\.input must be non-empty strings/);
+
+  writeFileSync(join(dir, 'repro.json'), JSON.stringify({ files: { script: '', input: '' } }));
+  const err4 = [];
+  const code4 = await main(['verify', dir], { stdout: () => {}, stderr: (s) => err4.push(s) });
+  assert.equal(code4, 2, 'empty file names would resolve to the artifact dir itself');
+  assert.match(err4.join(''), /non-empty strings/);
+});
+
 test('verify on a dir with repro.json but missing script/input is a usage error (exit 2)', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'minrepro-verify-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

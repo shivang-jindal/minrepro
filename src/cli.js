@@ -24,6 +24,9 @@ Usage:
   minrepro bisect --repo <git-dir> --repro <script.js> --input <file> --range <a..b>
   minrepro --help | --version
 
+Long options accept both --flag value and --flag=value; unknown flags and
+non-integer counts are usage errors.
+
 run options:
   --repro <path|cmd>      script that exits nonzero on the failure, or a shell
                           command ({input} placeholder or appended input path)
@@ -67,7 +70,7 @@ function usageError(msg) {
   return 2;
 }
 
-/** Minimal flag parser: --key value, --flag, positional args. */
+/** Minimal flag parser: --key value, --key=value, --flag, positional args. */
 export function parseArgs(argv) {
   const flags = {};
   const positional = [];
@@ -76,19 +79,24 @@ export function parseArgs(argv) {
     'calibration', 'verify', 'timeout', 'out', 'title', 'repo', 'range', 'oracle',
     'runs', 'n', 'report-format',
   ]);
+  const booleanFlags = new Set(['help', 'version', 'quiet', 'keep-temp']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--help' || a === '-h') { flags.help = true; continue; }
-    if (a === '--version' || a === '-V') { flags.version = true; continue; }
-    if (a === '--quiet') { flags.quiet = true; continue; }
-    if (a === '--keep-temp') { flags['keep-temp'] = true; continue; }
+    if (a === '--') { positional.push(...argv.slice(i + 1)); break; }
+    if (a === '-h') { flags.help = true; continue; }
+    if (a === '-V') { flags.version = true; continue; }
     if (a.startsWith('--')) {
-      const key = a.slice(2);
+      const eq = a.indexOf('=');
+      const key = eq === -1 ? a.slice(2) : a.slice(2, eq);
+      if (!wantsValue.has(key) && !booleanFlags.has(key)) {
+        throw new Error(`unknown flag --${key}`);
+      }
       if (wantsValue.has(key)) {
-        const v = argv[++i];
+        const v = eq === -1 ? argv[++i] : a.slice(eq + 1);
         if (v === undefined) throw new Error(`flag --${key} requires a value`);
         flags[key] = v;
       } else {
+        if (eq !== -1) throw new Error(`flag --${key} does not take a value`);
         flags[key] = true;
       }
       continue;
@@ -100,7 +108,21 @@ export function parseArgs(argv) {
   return { flags, positional };
 }
 
-const int = (v, dflt) => (v === undefined ? dflt : (Number.isFinite(Number(v)) ? Number(v) : NaN));
+// Counts (runs, probes, milliseconds) are whole numbers: 2.5 runs would
+// otherwise execute 3 times (i < 2.5) and a NaN timeout would fire instantly.
+const int = (v, dflt) => {
+  if (v === undefined) return dflt;
+  const n = Number(v);
+  return Number.isInteger(n) ? n : NaN;
+};
+
+/** First --name that is not a positive integer, as a usage message; null if all are valid. */
+function positiveIntError(entries) {
+  for (const [name, v] of Object.entries(entries)) {
+    if (!Number.isInteger(v) || v <= 0) return `--${name} must be a positive integer`;
+  }
+  return null;
+}
 
 async function cmdRun(flags) {
   if (!flags.repro || !flags.input) return usageError('run requires --repro and --input');
@@ -125,9 +147,8 @@ async function cmdRun(flags) {
   const calibration = int(flags.calibration, 10);
   const verify = int(flags.verify, 10);
   const timeout = int(flags.timeout, 10000);
-  for (const [name, v] of Object.entries({ 'max-probes': maxProbes, 'code-max-probes': codeMaxProbes, 'env-max-probes': envMaxProbes, calibration, verify, timeout })) {
-    if (!Number.isFinite(v) || v <= 0) return usageError(`--${name} must be a positive number`);
-  }
+  const badNumber = positiveIntError({ 'max-probes': maxProbes, 'code-max-probes': codeMaxProbes, 'env-max-probes': envMaxProbes, calibration, verify, timeout });
+  if (badNumber) return usageError(badNumber);
   const { exitCode } = await runPipeline({
     repro: flags.repro,
     input: flags.input,
@@ -153,12 +174,29 @@ async function cmdVerify(positional, flags, deps = {}) {
   if (!dir) return usageError('verify requires an artifact directory');
   const jsonPath = join(dir, 'repro.json');
   if (!existsSync(jsonPath)) return usageError(`no repro.json in ${dir} — is this a minrepro artifact dir?`);
-  const meta = JSON.parse(readFileSync(jsonPath, 'utf8'));
+  let meta;
+  try {
+    meta = JSON.parse(readFileSync(jsonPath, 'utf8'));
+  } catch (e) {
+    err(`minrepro verify: malformed repro.json in ${dir}: ${e.message}\n`);
+    return 2;
+  }
+  if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) {
+    err(`minrepro verify: malformed repro.json in ${dir}: expected a JSON object\n`);
+    return 2;
+  }
   const runs = int(flags.runs ?? flags.verify, 10);
   const timeout = int(flags.timeout, 10000);
-  if (!Number.isFinite(runs) || runs <= 0) return usageError('--runs must be a positive number');
-  const scriptPath = join(dir, meta.files?.script ?? 'repro.js');
-  const inputPath = join(dir, meta.files?.input ?? 'input.min.json');
+  const badNumber = positiveIntError({ runs, timeout });
+  if (badNumber) return usageError(badNumber);
+  const scriptName = meta.files?.script ?? 'repro.js';
+  const inputName = meta.files?.input ?? 'input.min.json';
+  if (typeof scriptName !== 'string' || typeof inputName !== 'string' || !scriptName || !inputName) {
+    err(`minrepro verify: malformed repro.json in ${dir}: files.script and files.input must be non-empty strings\n`);
+    return 2;
+  }
+  const scriptPath = join(dir, scriptName);
+  const inputPath = join(dir, inputName);
   if (!existsSync(scriptPath) || !existsSync(inputPath)) {
     err(`minrepro verify: missing ${scriptPath} or ${inputPath}\n`);
     return 2;
@@ -203,6 +241,8 @@ async function cmdBisect(flags) {
   const verifyRuns = int(flags.verify, 3);
   const maxProbes = int(flags['max-probes'], 60);
   const timeout = int(flags.timeout, 10000);
+  const badNumber = positiveIntError({ verify: verifyRuns, 'max-probes': maxProbes, timeout });
+  if (badNumber) return usageError(badNumber);
 
   const inputText = readFileSync(input, 'utf8');
   const inputAbs = isAbsolute(input) ? input : resolve(input);

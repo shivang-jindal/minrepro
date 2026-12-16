@@ -277,6 +277,9 @@ npm test                                                  # 102 tests
   timeout with process-tree kill, capped output
 - **Exit codes**: 0 verified / 1 partial (documented in report.md) / 2 usage
   / 3 could-not-reproduce
+- **Strict CLI parsing**: long flags accept `--flag value` or `--flag=value`;
+  unknown flags and non-integer counts are usage errors instead of being
+  silently accepted, and `verify` reports a malformed `repro.json` cleanly
 - **Tests**: signature normalization (paths/lines/UUIDs/timestamps), exact-
   minimum JSON shrink with probe-count assertions, ddmin line sets,
   stack-protected code shrink, env allowlists, oracle calibration + flaky +

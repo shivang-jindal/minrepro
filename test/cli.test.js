@@ -70,7 +70,7 @@ test('cli rejects unknown stages, non-positive budgets and missing files', async
 
     const badBudget = await mainCapture(['run', '--repro', scriptPath, '--input', inputPath, '--max-probes', '0']);
     assert.equal(badBudget.code, 2);
-    assert.ok(badBudget.stderr.includes('--max-probes must be a positive number'));
+    assert.ok(badBudget.stderr.includes('--max-probes must be a positive integer'));
 
     const missingInput = await mainCapture(['run', '--repro', scriptPath, '--input', join(scratch.dir, 'nope.json')]);
     assert.equal(missingInput.code, 2);
@@ -97,6 +97,41 @@ test('parseArgs parses values, flags, positionals and -n shorthands', () => {
   assert.equal(parseArgs(['-h']).flags.help, true);
   assert.equal(parseArgs(['--version']).flags.version, true);
   assert.throws(() => parseArgs(['--repro']), /requires a value/);
+});
+
+test('parseArgs supports --flag=value, rejects unknown flags and values on booleans', () => {
+  const eq = parseArgs(['run', '--stages=input,code', '--out=repro', '--title=My title']);
+  assert.deepEqual(eq.positional, ['run']);
+  assert.equal(eq.flags.stages, 'input,code');
+  assert.equal(eq.flags.out, 'repro');
+  assert.equal(eq.flags.title, 'My title');
+
+  assert.throws(() => parseArgs(['--bogus']), /unknown flag --bogus/);
+  assert.throws(() => parseArgs(['run', '--bogus=1']), /unknown flag --bogus/);
+  assert.throws(() => parseArgs(['--quiet=1']), /flag --quiet does not take a value/);
+
+  // `--` ends flag parsing, so a positional may start with dashes
+  const sep = parseArgs(['verify', '--', '--not-a-flag']);
+  assert.deepEqual(sep.positional, ['verify', '--not-a-flag']);
+  assert.equal(sep.flags['not-a-flag'], undefined);
+});
+
+test('cli rejects fractional counts for --calibration / --verify', async () => {
+  const scratch = tempDir('minrepro-cli-');
+  try {
+    const inputPath = write(scratch.dir, 'input.json', '{"a":1}');
+    const scriptPath = write(scratch.dir, 'repro.js', 'process.exit(0);\n');
+
+    const badCalibration = await mainCapture(['run', '--repro', scriptPath, '--input', inputPath, '--calibration', '2.5']);
+    assert.equal(badCalibration.code, 2);
+    assert.ok(badCalibration.stderr.includes('--calibration must be a positive integer'));
+
+    const badVerify = await mainCapture(['run', '--repro', scriptPath, '--input', inputPath, '--verify=1.5']);
+    assert.equal(badVerify.code, 2);
+    assert.ok(badVerify.stderr.includes('--verify must be a positive integer'));
+  } finally {
+    scratch.cleanup();
+  }
 });
 
 test('main() honors an injected stdout sink for --help', async () => {
