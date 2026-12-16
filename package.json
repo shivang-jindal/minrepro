@@ -1,5 +1,5 @@
 ﻿{
-  "name": "minrepro",
+  "name": "@nexhigh/minrepro",
   "version": "0.1.0",
   "description": "Turn a flaky bug report into a minimal, deterministic reproduction. Zero-dependency Node CLI.",
   "type": "module",

@@ -1,20 +1,20 @@
-# minrepro — the "can't reproduce" killer
+﻿# minrepro â€” the "can't reproduce" killer
 
 [![ci](https://github.com/shivang-jindal/minrepro/actions/workflows/ci.yml/badge.svg)](https://github.com/shivang-jindal/minrepro/actions/workflows/ci.yml)
 
 > **A 400-word bug report becomes a 20-line deterministic reproduction.**
 > Maintainers ask for it in their issue template. Reporters run it in one command.
 
-**Archetype:** CLI + GitHub App · **Buzz:** 🔥🔥🔥 · **Overpowered:** 💊💊💊💊💊 · **Difficulty:** Hard (this is the point)
+**Archetype:** CLI + GitHub App Â· **Buzz:** ðŸ”¥ðŸ”¥ðŸ”¥ Â· **Overpowered:** ðŸ’ŠðŸ’ŠðŸ’ŠðŸ’ŠðŸ’Š Â· **Difficulty:** Hard (this is the point)
 
 ---
 
 ## Install
 
-Requires Node.js >= 22. Zero dependencies — nothing to install besides this package.
+Requires Node.js >= 22. Zero dependencies â€” nothing to install besides this package.
 
 ```bash snipci="skip reason=install"
-npm install -g minrepro    # or: npx minrepro --help (no install)
+npm install -g minrepro    # or: npx @nexhigh/minrepro --help (no install)
 minrepro --help
 ```
 
@@ -33,7 +33,7 @@ screenshots, their OS, their Node version, and a config they forgot to mention).
 
 **Maintainer:** "please provide a minimal reproduction."
 
-Neither side is at fault. Minimal reproduction is *genuinely hard work* — it
+Neither side is at fault. Minimal reproduction is *genuinely hard work* â€” it
 requires understanding the system well enough to know which parts matter. It is
 also the single highest-leverage artifact in the entire bug lifecycle:
 
@@ -49,18 +49,18 @@ work*, twice, on both sides.
 
 ```bash
 $ minrepro https://github.com/acme/sdk/issues/4471
-  ├─ ingest      repro steps + stack trace + versions parsed from issue
-  ├─ provision   acme/sdk@main · container · node 22 · deps pinned
-  ├─ locate      reproduced! ✅  test/http/upload.test.ts:88  "500 on large body"
-  ├─ minimize
-  │    inputs    842 KB → 12 KB payload (ddmin, 31 runs)
-  │    code      1,204 → 47 lines (AST delta-debug, 61 runs)
-  │    env       41 env vars → 2 · deps 38 → 6
-  ├─ bisect      offending commit: 9c1f2ab (2 weeks ago) "refactor: stream pipeline"
-  └─ output      repro.ts (20 lines) · Dockerfile · report.md
+  â”œâ”€ ingest      repro steps + stack trace + versions parsed from issue
+  â”œâ”€ provision   acme/sdk@main Â· container Â· node 22 Â· deps pinned
+  â”œâ”€ locate      reproduced! âœ…  test/http/upload.test.ts:88  "500 on large body"
+  â”œâ”€ minimize
+  â”‚    inputs    842 KB â†’ 12 KB payload (ddmin, 31 runs)
+  â”‚    code      1,204 â†’ 47 lines (AST delta-debug, 61 runs)
+  â”‚    env       41 env vars â†’ 2 Â· deps 38 â†’ 6
+  â”œâ”€ bisect      offending commit: 9c1f2ab (2 weeks ago) "refactor: stream pipeline"
+  â””â”€ output      repro.ts (20 lines) Â· Dockerfile Â· report.md
 
 $ minrepro post
-  → comment posted on #4471 with the repro attached + bisect result
+  â†’ comment posted on #4471 with the repro attached + bisect result
 ```
 
 The output is a **self-contained, deterministic, human-readable** reproduction:
@@ -73,7 +73,7 @@ into the maintainer's test suite as a regression test.
 - **It's the missing machine in the handshake.** Every other tool optimizes
   triage, labels, or duplicates. Nothing turns *unstructured human frustration*
   into *executable ground truth.* That's the actual bottleneck.
-- **It's valuable to both sides simultaneously** — rare in developer tooling.
+- **It's valuable to both sides simultaneously** â€” rare in developer tooling.
   Reporters get faster fixes; maintainers get clean queues.
 - **It produces regression tests for free.** The minimized repro *is* the test.
   Maintainers who try it once never go back.
@@ -81,16 +81,16 @@ into the maintainer's test suite as a regression test.
   This becomes infrastructure for the agent era, not a competitor to it.
 - **It's genuinely hard, which is why it doesn't exist.** The difficulty *is*
   the moat. ddmin + tree-sitter + bisect + sandboxing + determinism is a real
-  systems problem, and it's a fun one — great recruiting signal for contributors.
+  systems problem, and it's a fun one â€” great recruiting signal for contributors.
 
 ## Who wants it
 
 - **Maintainers** of any project with >50 open issues (the target user).
-- **Bug reporters** — even a partial success ("we shrank the payload 70×")
-  makes their issue 5× more likely to get attention.
+- **Bug reporters** â€” even a partial success ("we shrank the payload 70Ã—")
+  makes their issue 5Ã— more likely to get attention.
 - **Companies** whose support teams file internal bug reports (huge, quiet
   willingness to pay).
-- **CI systems** — auto-repro on every flaky/failing test.
+- **CI systems** â€” auto-repro on every flaky/failing test.
 
 ## Features
 
@@ -120,34 +120,34 @@ single self-contained test file. That alone is a demo people want.
 ## Architecture
 
 ```
-                    ┌─────────── ingest ───────────┐
- issue/PR/CI fail → │ NLP-lite parse · stack trace  │ → ReproSpec
-                    │ version pins · env hints      │
-                    └──────────────┬───────────────┘
-                                   ▼
-                        ┌── provision (container) ──┐
-                        │ checkout @ sha · deps     │
-                        │ determinism harness on    │
-                        └──────────────┬────────────┘
-                                       ▼
-   ┌──────────────────── locate: find the oracle ───────────────────┐
-   │ 1. replay issue steps directly (scripted)                      │
-   │ 2. search existing tests by stack/keyword similarity           │
-   │ 3. synthesize a probe harness (bisect-style)                   │
-   └────────────────────────────┬───────────────────────────────────┘
-                                ▼
-              ┌─────────────── minimize (loop) ───────────────┐
-              │ oracle = deterministic fail signature         │
-              │  • input shrink   (ddmin / property shrink)   │
-              │  • code shrink    (AST delta-debug, t-s)      │
-              │  • env shrink     (vars, deps, config)        │
-              │  each step verified against the SAME oracle   │
-              └────────────────────┬──────────────────────────┘
-                                   ▼
-              ┌──── finalize ────┐   ┌──── report/post ────┐
-              │ bisect w/ oracle │   │ repro + Dockerfile  │
-              │ final verify ×N  │   │ issue comment / gist│
-              └──────────────────┘   └─────────────────────┘
+                    â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ ingest â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+ issue/PR/CI fail â†’ â”‚ NLP-lite parse Â· stack trace  â”‚ â†’ ReproSpec
+                    â”‚ version pins Â· env hints      â”‚
+                    â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                   â–¼
+                        â”Œâ”€â”€ provision (container) â”€â”€â”
+                        â”‚ checkout @ sha Â· deps     â”‚
+                        â”‚ determinism harness on    â”‚
+                        â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                       â–¼
+   â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ locate: find the oracle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+   â”‚ 1. replay issue steps directly (scripted)                      â”‚
+   â”‚ 2. search existing tests by stack/keyword similarity           â”‚
+   â”‚ 3. synthesize a probe harness (bisect-style)                   â”‚
+   â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                â–¼
+              â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ minimize (loop) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+              â”‚ oracle = deterministic fail signature         â”‚
+              â”‚  â€¢ input shrink   (ddmin / property shrink)   â”‚
+              â”‚  â€¢ code shrink    (AST delta-debug, t-s)      â”‚
+              â”‚  â€¢ env shrink     (vars, deps, config)        â”‚
+              â”‚  each step verified against the SAME oracle   â”‚
+              â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                   â–¼
+              â”Œâ”€â”€â”€â”€ finalize â”€â”€â”€â”€â”   â”Œâ”€â”€â”€â”€ report/post â”€â”€â”€â”€â”
+              â”‚ bisect w/ oracle â”‚   â”‚ repro + Dockerfile  â”‚
+              â”‚ final verify Ã—N  â”‚   â”‚ issue comment / gistâ”‚
+              â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜   â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
 ```
 
 Three ideas carry the whole thing:
@@ -155,7 +155,7 @@ Three ideas carry the whole thing:
 1. **The oracle is sacred.** Minimization only removes something if the failure
    signature still matches after removal. Everything else is bookkeeping.
 2. **Hierarchical shrinking.** Big structured inputs shrink structurally (arrays,
-   then objects, then strings) *before* byte-level ddmin — orders of magnitude
+   then objects, then strings) *before* byte-level ddmin â€” orders of magnitude
    fewer executions.
 3. **Determinism is a first-class stage, not an afterthought.** The harness pins
    RNG, clock, locale, TZ, and scheduler before the first minimization run. A
@@ -164,13 +164,13 @@ Three ideas carry the whole thing:
 ## Growth loop
 
 1. **The App posts a minimized repro on a real issue.** Every maintainer who
-   receives one becomes an advocate — and links to it in their issue template
-   ("run `npx minrepro` before filing"). That's your install loop, from inside.
+   receives one becomes an advocate â€” and links to it in their issue template
+   ("run `npx @nexhigh/minrepro` before filing"). That's your install loop, from inside.
 2. **Issue-template ubiquity.** One line in a YAML template becomes the
    distribution channel across thousands of repos.
-3. **"We reproduced 312 issues this month"** weekly dashboard → inherently
+3. **"We reproduced 312 issues this month"** weekly dashboard â†’ inherently
    shareable stats.
-4. **Ecosystem reports:** "the most-unreproducible bugs in open source" —
+4. **Ecosystem reports:** "the most-unreproducible bugs in open source" â€”
    deterministic, interesting, link-magnet.
 
 ## Competitors & wedge
@@ -182,7 +182,7 @@ Three ideas carry the whole thing:
 | `rr` / record-replay | Captures nondeterminism, doesn't minimize or integrate with issues |
 | LLM "repro this for me" demos | No determinism, no minimization guarantees, no sandboxing |
 
-**Wedge:** end-to-end (issue URL → posted repro), deterministic, and it knows
+**Wedge:** end-to-end (issue URL â†’ posted repro), deterministic, and it knows
 when to *report honest failure* with partial results.
 
 ## 48-hour MVP
@@ -229,7 +229,7 @@ trim it.
 # run from the minrepro directory
 node src/cli.js --help
 node src/cli.js run --repro repro.js --input input.json   # oracle -> shrink -> verify xN -> repro/
-node src/cli.js verify repro/ -n 5                        # replay the artifact ×5 (real runs, probe-cache bypass)
+node src/cli.js verify repro/ -n 5                        # replay the artifact Ã—5 (real runs, probe-cache bypass)
 node src/cli.js bisect --repo <git-dir> --oracle repro/ --range v1..HEAD
 npm test                                                  # 102 tests
 ```
@@ -263,13 +263,13 @@ npm test                                                  # 102 tests
 - **Bisect**: walks a real git range with the minimized oracle, re-verifies
   the culprit N times, checks both endpoints (never blames the wrong commit),
   and detects the "already fixed" case honestly. `--oracle` runs never
-  overwrite the consumed run artifact — bisect artifacts land in a sibling
+  overwrite the consumed run artifact â€” bisect artifacts land in a sibling
   `<oracle>-bisect/` directory (explicit `--out` still honored) carrying the
   run's signature/calibration/env/minimized files, so the output stays
   verifiable and the original `repro/` still passes `minrepro verify`.
 - **Shell-template quoting**: `{input}` substitution is quote-aware (a
   placeholder the user already quoted is not double-quoted), so command
-  templates keep working when the probe input path — under `os.tmpdir()` —
+  templates keep working when the probe input path â€” under `os.tmpdir()` â€”
   contains spaces.
 - **Budgets**: per-stage probe budgets with honest partial results (exit 1,
   smallest achieved, next candidates) - never a silent truncation
