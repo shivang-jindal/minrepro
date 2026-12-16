@@ -4,7 +4,7 @@
   "description": "Turn a flaky bug report into a minimal, deterministic reproduction. Zero-dependency Node CLI.",
   "type": "module",
   "bin": {
-    "minrepro": "./src/cli.js"
+    "minrepro": "src/cli.js"
   },
   "scripts": {
     "test": "node --test --test-force-exit test/"
