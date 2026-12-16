@@ -231,12 +231,12 @@ node src/cli.js --help
 node src/cli.js run --repro repro.js --input input.json   # oracle -> shrink -> verify xN -> repro/
 node src/cli.js verify repro/ -n 5                        # replay the artifact ×5 (real runs, probe-cache bypass)
 node src/cli.js bisect --repo <git-dir> --oracle repro/ --range v1..HEAD
-node --test test/                                         # 97 tests
+npm test                                                  # 78 tests
 ```
 
 ## v0 status
 
-**Shipped, covered by 97 passing tests:**
+**Shipped, covered by 78 passing tests:**
 
 - **Run pipeline**: oracle calibration (N probes classify the bug
   deterministic / flaky / could-not-reproduce) -> input shrinking (structured
