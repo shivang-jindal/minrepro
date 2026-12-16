@@ -7,10 +7,10 @@
     "minrepro": "./src/cli.js"
   },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test --test-force-exit test/"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "license": "Apache-2.0",
   "keywords": [
