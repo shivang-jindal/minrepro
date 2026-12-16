@@ -8,7 +8,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runPipeline, classifyRepro } from './pipeline.js';
-import { Oracle } from './oracle.js';
+import { Oracle, substituteInputPath } from './oracle.js';
 import { bisect, probeAtCommit } from './bisect.js';
 import { failureSignature } from './signature.js';
 import { writeArtifacts } from './artifacts.js';
@@ -189,10 +189,12 @@ async function cmdBisect(flags) {
   if (!existsSync(flags.repo)) return usageError(`repo not found: ${flags.repo}`);
   let repro = flags.repro;
   let input = flags.input;
+  let oracleMeta = null;
   if (flags.oracle) {
     const metaPath = join(flags.oracle, 'repro.json');
     if (!existsSync(metaPath)) return usageError(`no repro.json in ${flags.oracle}`);
     const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    oracleMeta = meta;
     repro = repro ?? join(flags.oracle, meta.files?.script ?? 'repro.js');
     input = input ?? join(flags.oracle, meta.files?.input ?? 'input.min.json');
   }
@@ -225,7 +227,7 @@ async function cmdBisect(flags) {
         args = [ex(inWt) ? inWt : reproAbs, inPath];
       } else {
         file = process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh';
-        const cmd = reproAbs.includes('{input}') ? reproAbs.replaceAll('{input}', `"${inPath}"`) : `${reproAbs} "${inPath}"`;
+        const cmd = reproAbs.includes('{input}') ? substituteInputPath(reproAbs, inPath) : `${reproAbs} "${inPath}"`;
         args = process.platform === 'win32' ? ['/d', '/s', '/c', cmd] : ['-c', cmd];
       }
       const res = await realExec(file, args, { cwd: worktreeDir ?? scratch.dir, timeoutMs: timeout });
@@ -250,23 +252,44 @@ async function cmdBisect(flags) {
   const exitCode = result.status === 'culprit' || result.status === 'already-fixed' ? 0
     : result.status === 'no-repro' ? 3 : 1;
 
-  // write artifacts next to the oracle dir when possible
-  const outDir = flags.out ?? (flags.oracle ? flags.oracle : 'repro');
+  // Bisect artifacts go to a SIBLING directory by default — never into the
+  // consumed --oracle dir: writeArtifacts rewrites report.md/repro.json
+  // wholesale, so writing there destroyed the run artifact it just consumed
+  // (signature -> null made every later `minrepro verify` report 0/N, and
+  // extraEnv needed by env-gated bugs was lost). An explicit --out is
+  // honored as-is: the user asked for that location.
+  const outDir = flags.out ?? (flags.oracle ? `${flags.oracle}-bisect` : 'repro');
+  // Carry the run's facts (signature, calibration, minimized env/files) into
+  // the bisect artifacts so the output directory stays self-contained and
+  // verifiable instead of a signature-less report shell.
+  const carried = {};
+  if (oracleMeta) {
+    const readIfExists = (p) => { try { return readFileSync(p, 'utf8'); } catch { return undefined; } };
+    carried.signature = oracleMeta.signature ?? null;
+    carried.calibration = oracleMeta.calibration ?? null;
+    carried.stages = oracleMeta.stages ?? {};
+    carried.extraEnv = oracleMeta.extraEnv ?? null;
+    carried.finalVerify = oracleMeta.finalVerify ?? null;
+    carried.minimizedScript = scriptInfo.kind === 'script' ? readIfExists(reproAbs) : undefined;
+    carried.minimizedInput = readIfExists(inputAbs);
+  }
   const state = {
     title: `bisect ${flags.range} (${flags.repo})`,
     exitCode,
-    calibration: null,
-    signature: null,
-    stages: {},
-    minimizedInput: undefined,
-    minimizedScript: undefined,
+    calibration: carried.calibration ?? null,
+    signature: carried.signature ?? null,
+    stages: carried.stages ?? {},
+    minimizedInput: carried.minimizedInput,
+    minimizedScript: carried.minimizedScript,
+    extraEnv: carried.extraEnv ?? null,
     bisect: result,
     stageLog: [`[bisect] ${result.message}`],
     budgetNotes: result.status === 'inconclusive'
       ? [`bisect inconclusive: ${result.message}`] : [],
-    finalVerify: null,
+    finalVerify: carried.finalVerify ?? null,
   };
-  writeArtifacts({ outDir, state, inputExt: '.json' });
+  const inputExt = /\.[A-Za-z0-9]+$/.test(input) ? input.slice(input.lastIndexOf('.')) : '.json';
+  writeArtifacts({ outDir, state, inputExt });
   process.stdout.write(`minrepro bisect: ${result.message}\n`);
   process.stdout.write(`Artifacts: ${outDir}/report.md\n`);
   return exitCode;

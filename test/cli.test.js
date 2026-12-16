@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { main, parseArgs } from '../src/cli.js';
-import { BASE, runNode, tempDir, write } from './helpers.js';
+import { BASE, run, runNode, tempDir, write } from './helpers.js';
 
 const CLI = join(BASE, 'src', 'cli.js');
 
@@ -176,4 +176,67 @@ test('cli bisect requires --repo and --range', async () => {
   const res = await mainCapture(['bisect']);
   assert.equal(res.code, 2);
   assert.ok(res.stderr.includes('bisect requires --repo and --range'));
+});
+
+test('cli bisect --oracle leaves the run artifact intact and writes a sibling', async () => {
+  const scratch = tempDir('minrepro-cli-bisect-');
+  try {
+    // tiny git repo: 3 commits (content only needs to exist; the oracle
+    // script decides failure from the input, so both endpoints "reproduce")
+    const repo = join(scratch.dir, 'repo');
+    const git = async (...args) => {
+      const res = await run('git', ['-C', repo, ...args]);
+      assert.equal(res.code, 0, `git ${args.join(' ')}: ${res.stderr}`);
+    };
+    mkdirSync(repo, { recursive: true });
+    await run('git', ['init', '-q', repo]);
+    await git('config', 'user.email', 'minrepro-test@example.com');
+    await git('config', 'user.name', 'minrepro test');
+    await git('config', 'commit.gpgsign', 'false');
+    for (let i = 0; i < 3; i++) {
+      write(repo, 'file.txt', `revision ${i}\n`);
+      await git('add', '-A');
+      await git('commit', '-q', '-m', `rev ${i}`);
+    }
+
+    // hand-written run artifact (the shape `minrepro run` writes)
+    const oracleDir = join(scratch.dir, 'repro');
+    write(oracleDir, 'repro.js', `const d = require('node:fs').readFileSync(process.argv[2], 'utf8');
+if (d.includes('BUG')) { console.error('SHELLMARK boom'); process.exit(1); }
+`);
+    write(oracleDir, 'input.min.json', '{"x":"BUG"}');
+    const meta = {
+      tool: 'minrepro', version: '0.1.0', exitCode: 0, title: 'orig-run',
+      calibration: { total: 2, matched: 2, flaky: false, mode: 'deterministic', confidence: 1 },
+      signature: { kind: 'exit-code', normalized: 'exit:1\nSHELLMARK boom', raw: 'SHELLMARK boom' },
+      stages: {}, extraEnv: { NEEDED: '1' }, finalVerify: { total: 2, matched: 2 },
+      bisect: null,
+      files: { script: 'repro.js', input: 'input.min.json', runSh: 'run.sh', runCmd: 'run.cmd' },
+    };
+    write(oracleDir, 'repro.json', JSON.stringify(meta, null, 2) + '\n');
+    write(oracleDir, 'report.md', '# Reproduction: orig-run\nORIGINAL REPORT MARKER\n');
+    const metaBefore = readFileSync(join(oracleDir, 'repro.json'), 'utf8');
+    const reportBefore = readFileSync(join(oracleDir, 'report.md'), 'utf8');
+
+    const res = await mainCapture(['bisect', '--repo', repo, '--range', 'HEAD', '--oracle', oracleDir]);
+    assert.equal(res.code, 1, `inconclusive bisect -> exit 1; stdout=${res.stdout} stderr=${res.stderr}`);
+    assert.ok(res.stdout.includes('minrepro bisect:'), res.stdout);
+    assert.ok(!res.stdout.includes('undefined'), `no undefined in output: ${res.stdout}`);
+
+    // the consumed artifact is byte-identical afterwards
+    assert.equal(readFileSync(join(oracleDir, 'repro.json'), 'utf8'), metaBefore);
+    assert.equal(readFileSync(join(oracleDir, 'report.md'), 'utf8'), reportBefore);
+
+    // artifacts landed in the sibling dir, self-contained and verifiable
+    const outDir = `${oracleDir}-bisect`;
+    assert.ok(existsSync(join(outDir, 'report.md')), 'sibling report.md written');
+    assert.ok(existsSync(join(outDir, 'repro.js')), 'minimized script carried over');
+    assert.ok(existsSync(join(outDir, 'input.min.json')), 'minimized input carried over');
+    const outMeta = JSON.parse(readFileSync(join(outDir, 'repro.json'), 'utf8'));
+    assert.equal(outMeta.bisect.status, 'inconclusive');
+    assert.deepEqual(outMeta.signature, meta.signature, 'signature carried, not nulled');
+    assert.deepEqual(outMeta.extraEnv, { NEEDED: '1' }, 'extraEnv carried, not dropped');
+  } finally {
+    scratch.cleanup();
+  }
 });

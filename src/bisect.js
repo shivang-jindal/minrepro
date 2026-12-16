@@ -90,7 +90,16 @@ export async function bisect({ repo, range, probe, verifyRuns = 3, maxProbes = 6
       spend();
       const r = await probe(commits[0], null);
       const meta = await info(commits[0]);
-      if (r.reproduces) return { status: 'culprit', culprit: meta, probesUsed: probes.used, verified: {runs: 0}, range, commits: 1 };
+      if (r.reproduces) {
+        return {
+          status: 'culprit', culprit: meta, probesUsed: probes.used,
+          // probed exactly once, and it reproduced — say so honestly instead
+          // of {runs: 0} with no total (which rendered "verified at 0/undefined")
+          verified: { runs: 1, total: 1 }, range, commits: 1,
+          message: `culprit ${meta.short} "${meta.subject}" — the only commit in range; `
+            + 'oracle reproduced on its single probe (no neighbours to verify against)',
+        };
+      }
       return { status: 'no-repro', probesUsed: probes.used, range, commits: 1, message: 'oracle does not reproduce at the only commit in range' };
     } catch (e) {
       if (!(e instanceof BudgetStop)) throw e;

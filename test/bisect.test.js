@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { bisect, probeAtCommit } from '../src/bisect.js';
+import { renderReport } from '../src/artifacts.js';
 import { exec } from '../src/exec.js';
 import { runNode, tempDir, write } from './helpers.js';
 
@@ -94,6 +95,26 @@ test('bisect reports "inconclusive" when both endpoints fail (bug predates range
   assert.equal(result.status, 'inconclusive');
   assert.match(result.message, /BOTH ends/);
   assert.equal(result.probesUsed, 2);
+});
+
+test('bisect single-commit range: culprit is honest about its one probe', async () => {
+  // range shas[4]..shas[5] contains exactly one commit (the first bad one)
+  const result = await bisect({
+    repo: repoA.repo, range: `${repoA.shas[4]}..${repoA.shas[5]}`,
+    probe: probeVia(repoA.repo), verifyRuns: 3, exec: gitExec,
+  });
+  assert.equal(result.status, 'culprit');
+  assert.equal(result.culprit.sha, repoA.shas[5]);
+  assert.deepEqual(result.verified, { runs: 1, total: 1 });
+  assert.match(result.message, /only commit in range/);
+  // the rendered report must not carry "0/undefined" or a missing message
+  const report = renderReport({
+    title: 't', exitCode: 0, calibration: null, signature: null, stages: {},
+    stageLog: [], budgetNotes: [], bisect: result, finalVerify: null,
+    minimizedInput: undefined, minimizedScript: undefined,
+  });
+  assert.ok(!report.includes('undefined'), 'report must not contain undefined values');
+  assert.match(report, /verified at 1\/1 probes/);
 });
 
 test('bisect handles an empty range', async () => {

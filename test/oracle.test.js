@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Oracle } from '../src/oracle.js';
+import { mkdirSync } from 'node:fs';
+import { Oracle, substituteInputPath } from '../src/oracle.js';
 import { confidenceBadge } from '../src/artifacts.js';
 import { tempDir, write } from './helpers.js';
 import { join } from 'node:path';
@@ -115,6 +116,51 @@ test('timeout probes are killed cleanly and signified as hang', async () => {
     assert.equal(signature.kind, 'hang');
     assert.ok(Date.now() - started < 8000, 'timeout must fire promptly');
   } finally {
+    scratch.cleanup();
+  }
+});
+
+test('substituteInputPath: bare placeholders get quotes, quoted ones are not doubled', () => {
+  const p = 'C:\\tmp dir\\input.txt';
+  assert.equal(substituteInputPath('node x.js {input}', p), 'node x.js "C:\\tmp dir\\input.txt"');
+  assert.equal(substituteInputPath('node x.js "{input}"', p), 'node x.js "C:\\tmp dir\\input.txt"');
+  assert.equal(substituteInputPath("node x.js '{input}'", p), `node x.js '${p}'`);
+  assert.equal(
+    substituteInputPath('node x.js --in={input} --also={input}', p),
+    'node x.js --in="C:\\tmp dir\\input.txt" --also="C:\\tmp dir\\input.txt"',
+  );
+  assert.equal(substituteInputPath('node x.js nothing', p), 'node x.js nothing');
+  // POSIX double-quoted context escapes $, ", backtick, backslash; Windows paths can't contain "
+  const dollar = '/tmp/a$b/input.txt';
+  const expected = process.platform === 'win32'
+    ? `node x.js "${dollar}"`
+    : 'node x.js "/tmp/a\\$b/input.txt"';
+  assert.equal(substituteInputPath('node x.js "{input}"', dollar), expected);
+});
+
+test('quoted {input} templates work when the substituted path contains spaces', async () => {
+  const scratch = tempDir('minrepro-or-');
+  const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+  try {
+    // Force probe scratch dirs (os.tmpdir()) under a spaced path: with naive
+    // ""<path>"" substitution this made argv[2] a truncated path (ENOENT).
+    const spaced = join(scratch.dir, 'tmp dir with spaces');
+    mkdirSync(spaced, { recursive: true });
+    process.env.TMPDIR = spaced;
+    process.env.TEMP = spaced;
+    process.env.TMP = spaced;
+    const failJs = write(scratch.dir, 'fail.js', `const d = require('node:fs').readFileSync(process.argv[2], 'utf8');
+if (d.includes('BUG')) { console.error('SHELLMARK boom'); process.exit(1); }
+`);
+    const oracle = new Oracle({ repro: `node "${failJs}" "{input}"`, inputText: 'has BUG', inputName: 'in.txt' });
+    const { result, signature } = await oracle.runOnce();
+    assert.equal(result.code, 1);
+    assert.equal(signature.normalized, 'exit:1\nSHELLMARK boom');
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
     scratch.cleanup();
   }
 });

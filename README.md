@@ -231,12 +231,12 @@ node src/cli.js --help
 node src/cli.js run --repro repro.js --input input.json   # oracle -> shrink -> verify xN -> repro/
 node src/cli.js verify repro/ -n 5                        # replay the artifact ×5 (real runs, probe-cache bypass)
 node src/cli.js bisect --repo <git-dir> --oracle repro/ --range v1..HEAD
-npm test                                                  # 78 tests
+npm test                                                  # 102 tests
 ```
 
 ## v0 status
 
-**Shipped, covered by 78 passing tests:**
+**Shipped, covered by 102 passing tests:**
 
 - **Run pipeline**: oracle calibration (N probes classify the bug
   deterministic / flaky / could-not-reproduce) -> input shrinking (structured
@@ -262,7 +262,15 @@ npm test                                                  # 78 tests
   `report.md` OFF
 - **Bisect**: walks a real git range with the minimized oracle, re-verifies
   the culprit N times, checks both endpoints (never blames the wrong commit),
-  and detects the "already fixed" case honestly
+  and detects the "already fixed" case honestly. `--oracle` runs never
+  overwrite the consumed run artifact — bisect artifacts land in a sibling
+  `<oracle>-bisect/` directory (explicit `--out` still honored) carrying the
+  run's signature/calibration/env/minimized files, so the output stays
+  verifiable and the original `repro/` still passes `minrepro verify`.
+- **Shell-template quoting**: `{input}` substitution is quote-aware (a
+  placeholder the user already quoted is not double-quoted), so command
+  templates keep working when the probe input path — under `os.tmpdir()` —
+  contains spaces.
 - **Budgets**: per-stage probe budgets with honest partial results (exit 1,
   smallest achieved, next candidates) - never a silent truncation
 - **Execution hygiene**: clean-env probes, temp working dirs, per-probe

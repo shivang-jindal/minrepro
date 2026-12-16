@@ -19,6 +19,51 @@ const SHELL = process.platform === 'win32'
   ? { file: process.env.ComSpec || 'cmd.exe', prefix: ['/d', '/s', '/c'] }
   : { file: '/bin/sh', prefix: ['-c'] };
 
+/**
+ * Substitute the {input} placeholder in a shell-template repro command.
+ * Quoting is context-aware: a placeholder the user already quoted
+ * (`"{input}"` / `'{input}'`) gets the raw path, a bare one gets wrapped
+ * in double quotes. Naively wrapping every occurrence produced
+ * `""<path>""`, which splits into two argv entries (and breaks the probe
+ * with ENOENT on a truncated path) whenever the input path — under
+ * os.tmpdir() — contains spaces.
+ */
+export function substituteInputPath(template, inputPath) {
+  const win = process.platform === 'win32';
+  const escapeDouble = (p) => (win ? p : p.replace(/(["$`\\])/g, '\\$1'));
+  const forContext = (inSingle, inDouble) => {
+    if (inSingle) {
+      // POSIX single quotes cannot contain a quote; cmd.exe treats ' as a
+      // normal char (and Windows paths may legitimately contain one).
+      return win ? inputPath : inputPath.replaceAll("'", `'\\''`);
+    }
+    if (inDouble) return escapeDouble(inputPath);
+    return `"${escapeDouble(inputPath)}"`;
+  };
+  let out = '';
+  let inSingle = false;
+  let inDouble = false;
+  let i = 0;
+  while (i < template.length) {
+    if (template.startsWith('{input}', i)) {
+      out += forContext(inSingle, inDouble);
+      i += '{input}'.length;
+      continue;
+    }
+    const ch = template[i];
+    if (ch === '\\' && !inSingle && i + 1 < template.length) {
+      out += ch + template[i + 1];
+      i += 2;
+      continue;
+    }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
 export class Oracle {
   /**
    * @param {object} o
@@ -71,7 +116,7 @@ export class Oracle {
       return { file: process.execPath, args: [script, inputPath] };
     }
     // shell command template: {input} placeholder or appended path
-    const cmd = r.includes('{input}') ? r.replaceAll('{input}', `"${inputPath}"`) : `${r} "${inputPath}"`;
+    const cmd = r.includes('{input}') ? substituteInputPath(r, inputPath) : `${r} "${inputPath}"`;
     return { file: SHELL.file, args: [...SHELL.prefix, cmd] };
   }
 
